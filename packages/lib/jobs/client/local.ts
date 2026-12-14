@@ -7,6 +7,7 @@ import type { Context as HonoContext } from 'hono';
 import { NEXT_PRIVATE_INTERNAL_WEBAPP_URL } from '../../constants/app';
 import { sign } from '../../server-only/crypto/sign';
 import { verify } from '../../server-only/crypto/verify';
+import { env } from '../../utils/env';
 import {
   type JobDefinition,
   type JobRunIO,
@@ -93,12 +94,16 @@ export class LocalJobProvider extends BaseJobProvider {
    * constraint violation (P2002) another instance already claimed that slot.
    */
   public override startCron() {
-    if (this._cronPoller) {
+    if (env('LOCAL_JOB_ROLE') === 'web' || this._cronPoller) {
       return;
     }
 
     if (this._cronJobs.length === 0) {
       return;
+    }
+
+    if (env('LOCAL_JOB_ROLE') === 'worker') {
+      void this.pollPending();
     }
 
     const tick = () => {
@@ -112,6 +117,47 @@ export class LocalJobProvider extends BaseJobProvider {
     tick();
 
     console.log(`[JOBS]: Started cron poller for ${this._cronJobs.length} job(s)`);
+  }
+
+  // Web requests can end immediately after enqueue. The worker submits
+  // persisted jobs locally. The handler atomically claims PENDING rows.
+  // Never replay PROCESSING jobs with uncertain external side effects.
+  private async pollPending() {
+    try {
+      const pending = await prisma.backgroundJob.findMany({
+        where: {
+          status: BackgroundJobStatus.PENDING,
+        },
+        orderBy: {
+          submittedAt: 'asc',
+        },
+        take: 10,
+      });
+
+      for (const job of pending) {
+        const definition = this._jobDefinitions[job.jobId];
+
+        if (!definition?.enabled || definition.version !== job.version) {
+          console.warn('[JOBS]: Pending job requires review', job.id);
+          continue;
+        }
+
+        await this.submitJobToEndpoint({
+          jobId: job.id,
+          jobDefinitionId: job.jobId,
+          data: {
+            name: definition.trigger.name,
+            payload: job.payload,
+          },
+          isRetry: job.retried > 0,
+          waitForCompletion: true,
+        });
+      }
+    } catch {
+      console.error('[JOBS]: Failed to poll pending jobs');
+    } finally {
+      setTimeout(() => void this.pollPending(), 5000);
+    }
   }
 
   private async processCronTick() {
@@ -207,6 +253,10 @@ export class LocalJobProvider extends BaseJobProvider {
           },
         });
 
+        if (env('LOCAL_JOB_ROLE') === 'web') {
+          return;
+        }
+
         await this.submitJobToEndpoint({
           jobId: pendingJob.id,
           jobDefinitionId: pendingJob.jobId,
@@ -272,7 +322,7 @@ export class LocalJobProvider extends BaseJobProvider {
         payload = result.data;
       }
 
-      console.log(`[JOBS]: Triggering job ${options.name} with payload`, payload);
+      console.log(`[JOBS]: Triggering job ${options.name}`);
 
       let backgroundJob = await prisma.backgroundJob
         .update({
@@ -311,7 +361,7 @@ export class LocalJobProvider extends BaseJobProvider {
           },
         });
       } catch (error) {
-        console.log(`[JOBS]: Job ${options.name} failed`, error);
+        console.log(`[JOBS]: Job ${options.name} failed`);
 
         const taskHasExceededRetries = error instanceof BackgroundTaskExceededRetriesError;
         const jobHasExceededRetries =
@@ -359,6 +409,7 @@ export class LocalJobProvider extends BaseJobProvider {
     jobDefinitionId: string;
     data: SimpleTriggerJobOptions;
     isRetry?: boolean;
+    waitForCompletion?: boolean;
   }) {
     const { jobId, jobDefinitionId, data, isRetry } = options;
 
@@ -376,6 +427,23 @@ export class LocalJobProvider extends BaseJobProvider {
     }
 
     console.log('Submitting job to endpoint:', endpoint);
+    if (options.waitForCompletion) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers,
+        signal: AbortSignal.timeout(120_000),
+      });
+
+      await response.body?.cancel();
+
+      if (!response.ok && response.status !== 404) {
+        console.warn('[JOBS]: Worker dispatch failed', jobId, response.status);
+      }
+
+      return;
+    }
+
     await Promise.race([
       fetch(endpoint, {
         method: 'POST',
@@ -436,7 +504,7 @@ export class LocalJobProvider extends BaseJobProvider {
           });
 
           return result;
-        } catch (err) {
+        } catch {
           task = await prisma.backgroundJobTask.update({
             where: {
               id: task.id,
@@ -450,7 +518,7 @@ export class LocalJobProvider extends BaseJobProvider {
             },
           });
 
-          console.log(`[JOBS:${task.id}] Task failed`, err);
+          console.log(`[JOBS:${task.id}] Task failed`);
 
           throw new BackgroundTaskFailedError('Task failed');
         }
