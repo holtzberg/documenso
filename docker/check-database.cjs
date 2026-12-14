@@ -1,4 +1,4 @@
-// Never log a URL, driver exception, or credential. Test both connections
+// Never log a URL, driver exception, or credential. Validate the migration target
 // before allowing migrations to run against a Supabase session pooler.
 const { PrismaClient } = require('@prisma/client');
 const { spawnSync } = require('node:child_process');
@@ -72,6 +72,12 @@ async function start() {
     if (url.hostname.endsWith('.pooler.supabase.com')) {
       url.searchParams.set('sslmode', 'require');
       if (key === 'NEXT_PRIVATE_DATABASE_URL') {
+        // A Supabase session URI is the single source for migrations and
+        // application access. Preserve it before selecting the web pool.
+        const session = new URL(url.href);
+        session.searchParams.delete('pgbouncer');
+        process.env.NEXT_PRIVATE_DIRECT_DATABASE_URL = session.href;
+
         // Keep the single daemon on the session endpoint. Short-lived web
         // instances share the transaction pool and retire idle sockets quickly.
         const worker = process.env.LOCAL_JOB_ROLE === 'worker';
