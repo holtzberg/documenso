@@ -12,16 +12,36 @@ async function checkCertificate() {
     return;
   }
   process.env.NEXT_PRIVATE_SIGNING_TRANSPORT = 'local';
-  const encoded = (process.env.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS || '').trim()
-    .replace(/^(['"])([\s\S]*)\1$/, '$2').replace(/\s/g, '');
-  const bytes = Buffer.from(encoded, 'base64');
-  if (!encoded || bytes.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '') ||
-      bytes[0] !== 0x30 || bytes[1] !== 0x82 || bytes.length < 4 ||
-      bytes.readUInt16BE(2) !== bytes.length - 4) {
-    console.warn('Certificate check: incomplete or invalid base64 PKCS12');
+  const input = (process.env.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS || '').trim();
+  if (!input) {
+    console.warn('Certificate check: missing certificate data');
     return;
   }
-  process.env.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS = encoded;
+  // Accept line wrapping from the clipboard or a JSON-escaped environment file.
+  const encoded = input.replace(/^(['"])([\s\S]*)\1$/, '$2')
+    .replace(/\\r|\\n|\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  let bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
+    console.warn('Certificate check: malformed base64 text');
+    return;
+  }
+  // Handle a base64 string that was encoded a second time.
+  if (bytes.subarray(0, 3).toString() === 'MII') {
+    bytes = Buffer.from(bytes.toString('ascii'), 'base64');
+  }
+  if (bytes.length < 4 || bytes[0] !== 0x30) {
+    console.warn('Certificate check: decoded data is not an ASN1 bundle');
+    return;
+  }
+  // Report truncation separately. Let the PKCS12 parser handle BER and
+  // other valid encodings rather than assuming a two-byte length header.
+  const lengthBytes = bytes[1] - 128;
+  if (lengthBytes > 0 && lengthBytes <= 4 &&
+      (bytes.length < 2 + lengthBytes || bytes.readUIntBE(2, lengthBytes) > bytes.length - 2 - lengthBytes)) {
+    console.warn('Certificate check: PKCS12 bundle truncated');
+    return;
+  }
+  process.env.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS = bytes.toString('base64');
   const pass = process.env.NEXT_PRIVATE_SIGNING_PASSPHRASE || '';
   try {
     const { P12Signer } = await import('@libpdf/core');
