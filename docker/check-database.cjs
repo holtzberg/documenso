@@ -72,11 +72,15 @@ async function start() {
     if (url.hostname.endsWith('.pooler.supabase.com')) {
       url.searchParams.set('sslmode', 'require');
       if (key === 'NEXT_PRIVATE_DATABASE_URL') {
-        // Supavisor transaction pooling for short-lived web instances and jobs.
-        // Migrations still use the supplied session endpoint for advisory locks.
-        url.port = '6543';
-        url.searchParams.set('pgbouncer', 'true');
-        url.searchParams.set('connection_limit', '2');
+        // Keep the single daemon on the session endpoint. Short-lived web
+        // instances share the transaction pool and retire idle sockets quickly.
+        const worker = process.env.LOCAL_JOB_ROLE === 'worker';
+        if (!worker) {
+          url.port = '6543';
+          url.searchParams.set('pgbouncer', 'true');
+          url.searchParams.set('max_idle_connection_lifetime', '10');
+        }
+        url.searchParams.set('connection_limit', worker ? '2' : '1');
       }
     }
     process.env[key] = url.href;
