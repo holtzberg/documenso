@@ -5,7 +5,7 @@
     "jobs": {
       "root": ".",
       "entrypoint": "Dockerfile",
-      "command": ["env", "LOCAL_JOB_ROLE=worker", "sh", "start.sh"],
+      "command": ["env", "LOCAL_JOB_ROLE=worker", "node", "check-database.cjs"],
       "instances": { "cle1": 1 },
       "resources": { "requests": { "memory": "1Gi" } },
       "livenessProbe": {

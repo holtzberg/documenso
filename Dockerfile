@@ -132,9 +132,9 @@ RUN npx prisma generate --schema ./packages/prisma/schema.prisma --generator cli
 
 
 # Get the start script from docker/
-COPY --chown=nodejs:nodejs ./docker/start.sh /app/apps/remix/start.sh
+COPY --chown=nodejs:nodejs ./docker/check-database.cjs /app/apps/remix/check-database.cjs
 
 WORKDIR /app/apps/remix
 
 ENV LOCAL_JOB_ROLE=web
-CMD ["sh", "start.sh"]
+CMD ["node", "check-database.cjs"]
