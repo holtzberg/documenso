@@ -7,14 +7,15 @@ import { isRecipientAuthorized } from '@documenso/lib/server-only/document/is-re
 import { signedCopyRateLimit } from '@documenso/lib/server-only/rate-limit/rate-limits';
 import { extractDerivedDocumentEmailSettings } from '@documenso/lib/types/document-email';
 import { extractRequestMetadata } from '@documenso/lib/universal/extract-request-metadata';
+import { isHomeFrontLease } from '@documenso/lib/utils/abs-lease';
 import { canRequestSignedCopy } from '@documenso/lib/utils/completion-audience';
-import { getEnvelopeItemPdfUrl } from '@documenso/lib/utils/envelope-download';
+import { getDocumentDataUrl, getEnvelopeItemPdfUrl } from '@documenso/lib/utils/envelope-download';
 import { isRecipientEmailValidForSending } from '@documenso/lib/utils/recipients';
 import { trpc } from '@documenso/trpc/react';
 import { Button } from '@documenso/ui/primitives/button';
 import { Trans } from '@lingui/react/macro';
 import { DocumentStatus, RecipientRole, SigningStatus } from '@prisma/client';
-import { CheckCircle2Icon, ClockIcon, DownloadIcon, LoaderCircleIcon, MailIcon } from 'lucide-react';
+import { CheckCircle2Icon, ClockIcon, DownloadIcon, EyeIcon, LoaderCircleIcon, MailIcon } from 'lucide-react';
 import { Link, redirect, useFetcher } from 'react-router';
 import { z } from 'zod';
 
@@ -87,7 +88,14 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const document = await getDocumentAndSenderByToken({ token, requireAccessAuth: false }).catch(() => null);
   const recipient = document?.recipients[0];
 
-  if (!document || !recipient || document.deletedAt || recipient.documentDeletedAt || document.status === 'DRAFT') {
+  if (
+    !document ||
+    !recipient ||
+    document.deletedAt ||
+    recipient.documentDeletedAt ||
+    document.status === 'DRAFT' ||
+    document.status === 'CANCELLED'
+  ) {
     throw new Response('Not Found', { status: 404 });
   }
 
@@ -123,6 +131,19 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     envelopeId: document.envelopeId,
     items: document.envelopeItems.map(({ id, title, order, envelopeId }) => ({ id, title, order, envelopeId })),
     status: document.status,
+    copyUrl:
+      document.status === DocumentStatus.PENDING &&
+      recipient.role === RecipientRole.CC &&
+      isHomeFrontLease(document) &&
+      document.envelopeItems.length === 1
+        ? getDocumentDataUrl({
+            token,
+            envelopeId: document.envelopeId,
+            envelopeItemId: document.envelopeItems[0].id,
+            documentDataId: document.envelopeItems[0].documentDataId,
+            version: 'initial',
+          })
+        : null,
     signer: recipient.role === RecipientRole.SIGNER && recipient.signingStatus === SigningStatus.SIGNED,
     emailEnabled:
       extractDerivedDocumentEmailSettings(document.documentMeta).documentCompleted &&
@@ -161,6 +182,7 @@ const CompletedSigningPage = ({ loaderData }: Route.ComponentProps) => {
   const current = status === DocumentStatus.PENDING ? (data?.status ?? status) : status;
   const complete = current === 'COMPLETED';
   const rejected = current === 'REJECTED';
+  const pendingCopy = current === 'PENDING' && loaderData.copyUrl;
   const busy = fetcher.state !== 'idle';
   const firstItem = items[0];
 
@@ -179,6 +201,8 @@ const CompletedSigningPage = ({ loaderData }: Route.ComponentProps) => {
           <h1 className="mt-5 font-semibold text-2xl tracking-tight sm:text-3xl">
             {rejected ? (
               <Trans>Document declined</Trans>
+            ) : pendingCopy ? (
+              <Trans>View-only lease copy</Trans>
             ) : signer ? (
               <Trans>Document Signed</Trans>
             ) : complete ? (
@@ -192,7 +216,11 @@ const CompletedSigningPage = ({ loaderData }: Route.ComponentProps) => {
           <p className="mt-3 max-w-full break-words font-medium">{title}</p>
           <p className="mt-2 text-muted-foreground text-sm leading-relaxed">
             {complete && <Trans>Everyone has signed. Please keep your private download link safe.</Trans>}
+            {pendingCopy && (
+              <Trans>No signature is needed from you. We’ll email you when the signed PDF is ready.</Trans>
+            )}
             {!complete &&
+              !pendingCopy &&
               !rejected &&
               (isError ? (
                 <Trans>We could not check the latest status. Reopen your invitation to try again.</Trans>
@@ -203,6 +231,15 @@ const CompletedSigningPage = ({ loaderData }: Route.ComponentProps) => {
               ))}
           </p>
         </section>
+
+        {pendingCopy && (
+          <Button size="lg" asChild className="mt-7">
+            <a href={pendingCopy} target="_blank" rel="noreferrer">
+              <EyeIcon className="mr-2 size-4" aria-hidden="true" />
+              <Trans>View lease</Trans>
+            </a>
+          </Button>
+        )}
 
         {complete && firstItem && (
           <div className="mt-7 flex w-full flex-col justify-center gap-3 sm:flex-row">

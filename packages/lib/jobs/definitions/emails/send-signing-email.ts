@@ -9,6 +9,7 @@ const SEND_SIGNING_EMAIL_JOB_DEFINITION_SCHEMA = z.object({
   userId: z.number(),
   documentId: z.number(),
   recipientId: z.number(),
+  viewOnlyCopy: z.literal(true).optional(),
   requestMetadata: ZRequestMetadataSchema.optional(),
 });
 

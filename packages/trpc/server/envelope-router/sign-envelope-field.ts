@@ -382,6 +382,13 @@ type AssertFieldAcceptsValueOptions = {
 };
 
 const assertFieldAcceptsValue = ({ recipient, field, fieldValue }: AssertFieldAcceptsValueOptions) => {
+  if (recipient.role === RecipientRole.CC) {
+    throw new AppError(AppErrorCode.INVALID_REQUEST, {
+      message: 'A copy recipient cannot enter document fields',
+      statusCode: 403,
+    });
+  }
+
   if (
     field.type === FieldType.SIGNATURE &&
     recipient.id !== field.recipientId &&

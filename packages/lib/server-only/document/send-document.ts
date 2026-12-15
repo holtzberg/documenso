@@ -7,6 +7,7 @@ import { materializeTspAnchorsForEnvelope } from '@documenso/ee/server-only/sign
 import { resolveExpiresAt } from '@documenso/lib/constants/envelope-expiration';
 import { DOCUMENT_AUDIT_LOG_TYPE } from '@documenso/lib/types/document-audit-logs';
 import type { ApiRequestMetadata } from '@documenso/lib/universal/extract-request-metadata';
+import { initialLeaseCopies } from '@documenso/lib/utils/abs-lease';
 import { createDocumentAuditLogData } from '@documenso/lib/utils/document-audit-logs';
 import { prisma } from '@documenso/prisma';
 import { checkboxValidationSigns } from '@documenso/ui/primitives/document-flow/field-items-advanced-settings/constants';
@@ -271,8 +272,11 @@ export const sendDocument = async ({
 
   const recipientsToNotify = getSigningRequestRecipients({ envelope, sendEmail });
 
+  const copies = initialLeaseCopies(envelope, recipientsToNotify);
+  const deliveries = [...recipientsToNotify, ...copies];
+
   if (!bypassAdminRules) {
-    await assertAdminRulesAllowSend({ envelope, sender, recipientsToNotify, requestMetadata });
+    await assertAdminRulesAllowSend({ envelope, sender, recipientsToNotify: deliveries, requestMetadata });
   }
 
   // The items are only pointed at the rendered copies inside the transaction
@@ -479,13 +483,14 @@ export const sendDocument = async ({
   });
 
   await Promise.all(
-    recipientsToNotify.map(async (recipient) => {
+    deliveries.map(async (recipient) => {
       await jobs.triggerJob({
         name: 'send.signing.requested.email',
         payload: {
           userId,
           documentId: legacyDocumentId,
           recipientId: recipient.id,
+          ...(recipient.role === RecipientRole.CC ? { viewOnlyCopy: true as const } : {}),
           requestMetadata: requestMetadata?.requestMetadata,
         },
       });
