@@ -11,7 +11,6 @@ import { getEmailContext } from '../../../server-only/email/get-email-context';
 import { assertOrganisationRatesAndLimits } from '../../../server-only/rate-limit/assert-organisation-rates-and-limits';
 import { DOCUMENT_AUDIT_LOG_TYPE } from '../../../types/document-audit-logs';
 import { extractDerivedDocumentEmailSettings } from '../../../types/document-email';
-import { getFileServerSide } from '../../../universal/upload/get-file.server';
 import { createDocumentAuditLogData } from '../../../utils/document-audit-logs';
 import { unsafeBuildEnvelopeIdQuery } from '../../../utils/envelope';
 import { isRecipientEmailValidForSending } from '../../../utils/recipients';
@@ -27,17 +26,6 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
   const envelope = await prisma.envelope.findUnique({
     where: unsafeBuildEnvelopeIdQuery({ type: 'envelopeId', id: envelopeId }, EnvelopeType.DOCUMENT),
     include: {
-      envelopeItems: {
-        include: {
-          documentData: {
-            select: {
-              type: true,
-              id: true,
-              data: true,
-            },
-          },
-        },
-      },
       documentMeta: true,
       recipients: true,
       user: {
@@ -154,21 +142,8 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
     }
   }
 
-  const completedDocumentEmailAttachments = await Promise.all(
-    envelope.envelopeItems.map(async (envelopeItem) => {
-      const file = await getFileServerSide(envelopeItem.documentData);
-
-      // Use the envelope title for version 1, and the envelope item title for version 2.
-      const fileNameToUse = envelope.internalVersion === 1 ? envelope.title : envelopeItem.title;
-
-      return {
-        filename: fileNameToUse.endsWith('.pdf') ? fileNameToUse : `${fileNameToUse}.pdf`,
-        content: Buffer.from(file),
-        contentType: 'application/pdf',
-      };
-    }),
-  );
-
+  // ABS Sign agreements can contain tax IDs. Keep completed files in the
+  // signing service and send each recipient only their own access link.
   const assetBaseUrl = NEXT_PUBLIC_WEBAPP_URL() || 'http://localhost:3000';
 
   let documentOwnerDownloadLink = `${NEXT_PUBLIC_WEBAPP_URL()}${formatDocumentsPath(
@@ -209,7 +184,6 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
       subject: i18n._(msg`Signing Complete!`),
       html,
       text,
-      attachments: completedDocumentEmailAttachments,
     });
 
     await prisma.documentAuditLog.create({
@@ -303,7 +277,6 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
             : i18n._(msg`Signing Complete!`),
         html,
         text,
-        attachments: completedDocumentEmailAttachments,
       });
 
       await prisma.documentAuditLog.create({
