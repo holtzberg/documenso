@@ -14,6 +14,13 @@ import { match } from 'ts-pattern';
 export const ensureFontLibrary = () => {
   const fontPath = path.join(process.cwd(), 'public/fonts');
 
+  if (!FontLibrary.has('Allura')) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    FontLibrary.use({
+      ['Allura']: [path.join(fontPath, 'allura.ttf')],
+    });
+  }
+
   if (!FontLibrary.has('Caveat')) {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     FontLibrary.use({

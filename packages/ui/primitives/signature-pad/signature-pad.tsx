@@ -21,6 +21,7 @@ export type SignaturePadValue = {
 
 export type SignaturePadProps = Omit<HTMLAttributes<HTMLCanvasElement>, 'onChange'> & {
   fullName?: string;
+  blueInk?: boolean;
   value?: string;
   onChange?: (_value: SignaturePadValue) => void;
 
@@ -35,6 +36,7 @@ export type SignaturePadProps = Omit<HTMLAttributes<HTMLCanvasElement>, 'onChang
 
 export const SignaturePad = ({
   fullName,
+  blueInk = false,
   value = '',
   onChange,
   disabled = false,
@@ -65,6 +67,10 @@ export const SignaturePad = ({
 
       if (uploadSignatureEnabled && imageSignature) {
         return 'image';
+      }
+
+      if (blueInk && typedSignatureEnabled) {
+        return 'text';
       }
 
       // Second passthrough to just select the first avaliable tab.
@@ -139,6 +145,7 @@ export const SignaturePad = ({
     <Tabs
       defaultValue={tab}
       className={cn({
+        '[&_[role=tabpanel]]:bg-white': blueInk,
         'pointer-events-none': disabled,
       })}
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -171,14 +178,24 @@ export const SignaturePad = ({
         value="draw"
         className="relative flex aspect-signature-pad items-center justify-center rounded-md border border-border bg-muted/25 text-center"
       >
-        <SignaturePadDraw className="h-full w-full" onChange={onDrawSignatureChange} value={drawSignature} />
+        <SignaturePadDraw
+          blueInk={blueInk}
+          className="h-full w-full"
+          onChange={onDrawSignatureChange}
+          value={drawSignature}
+        />
       </TabsContent>
 
       <TabsContent
         value="text"
         className="relative flex aspect-signature-pad items-center justify-center rounded-md border border-border bg-muted/25 text-center"
       >
-        <SignaturePadType value={typedSignature} defaultValue={fullName} onChange={onTypedSignatureChange} />
+        <SignaturePadType
+          blueInk={blueInk}
+          value={typedSignature}
+          defaultValue={fullName}
+          onChange={onTypedSignatureChange}
+        />
       </TabsContent>
 
       <TabsContent

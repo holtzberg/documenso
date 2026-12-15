@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Canvas, Image as SkiaImage } from '@documenso/skia-canvas';
 import { PDF, PdfArray, PdfDict, PdfNumber } from '@libpdf/core';
+import { Prisma } from '@prisma/client';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -23,7 +24,7 @@ type PixelMatcher = (r: number, g: number, b: number) => boolean;
 const isRed: PixelMatcher = (r, g, b) => r > 180 && g < 90 && b < 90;
 const isBlue: PixelMatcher = (r, g, b) => r < 90 && g < 90 && b > 180;
 
-type Overlay = Pick<Parameters<typeof insertPageOverlays>[0], 'contents' | 'images'>;
+type Overlay = Pick<Parameters<typeof insertPageOverlays>[0], 'contents' | 'images' | 'fields'>;
 
 /**
  * A red stroked rectangle content at `RECT`.
@@ -403,5 +404,63 @@ describe('insertPageOverlays', () => {
     await expect(insertPageOverlays({ pdfDoc, fields: [], contents, images: new Map() })).rejects.toMatchObject({
       code: 'MISSING_CONTENT_IMAGE',
     });
+  }, 60000);
+});
+
+describe('ABS signature ink', () => {
+  it.each(['type', 'draw', 'long name'])('renders blue inside the printed lease line for %s', async (mode) => {
+    const draw = new Canvas(220, 42);
+    const ctx = draw.getContext('2d');
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#1949bb';
+    ctx.beginPath();
+    ctx.moveTo(5, 25);
+    ctx.bezierCurveTo(40, -15, 70, 62, 216, 6);
+    ctx.stroke();
+
+    const { actual, scale } = await roundtrip({
+      size: { width: 612, height: 792 },
+      matchPixel: (red, green, blue) => blue > 150 && red < 105 && green < 136,
+      overlay: {
+        fields: [
+          {
+            id: 1,
+            secondaryId: 'signature',
+            envelopeId: 'lease',
+            envelopeItemId: 'page',
+            recipientId: 1,
+            externalId: null,
+            groupId: null,
+            type: 'SIGNATURE',
+            page: 1,
+            positionX: new Prisma.Decimal((33 * 100) / 612),
+            positionY: new Prisma.Decimal((600 * 100) / 792),
+            width: new Prisma.Decimal((199 * 100) / 612),
+            height: new Prisma.Decimal((11 * 100) / 792),
+            customText: '',
+            inserted: true,
+            fieldMeta: { type: 'signature', fontSize: 11, blueInk: true, overflow: 'auto' },
+            signature: {
+              id: 1,
+              created: new Date(0),
+              recipientId: 1,
+              fieldId: 1,
+              typedSignature:
+                mode === 'type'
+                  ? 'Alex Éxample'
+                  : mode === 'long name'
+                    ? 'Alexandra Magdalena Éxample Fitzsimons-Silverstone'
+                    : null,
+              signatureImageAsBase64: mode === 'draw' ? await draw.toDataURL('png') : null,
+            },
+          },
+        ],
+      },
+    });
+    expect(actual.maxX - actual.minX).toBeGreaterThan(30 * scale);
+    expect(actual.minX).toBeGreaterThanOrEqual(33 * scale - 1);
+    expect(actual.maxX).toBeLessThan(232 * scale + 1);
+    expect(actual.minY).toBeGreaterThanOrEqual(599 * scale);
+    expect(actual.maxY).toBeLessThan(612 * scale);
   }, 60000);
 });

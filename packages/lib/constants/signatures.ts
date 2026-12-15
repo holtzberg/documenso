@@ -1,3 +1,4 @@
+export const SIGNATURE_BLUE = '#1949bb';
 export const SIGNATURE_CANVAS_DPI = 2;
 export const SIGNATURE_MIN_COVERAGE_THRESHOLD = 0.01;
 
