@@ -257,6 +257,10 @@ const handleV2Loader = async ({ params, request }: Route.LoaderArgs) => {
     throw redirect(`/sign/${token}/rejected`);
   }
 
+  if (recipient.role === RecipientRole.CC) {
+    throw redirect(`/sign/${encodeURIComponent(token)}/complete`);
+  }
+
   if (isCompleted) {
     throw redirect(envelope.documentMeta.redirectUrl || `/sign/${token}/complete`);
   }

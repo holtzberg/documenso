@@ -1,5 +1,5 @@
 import type { Envelope, Recipient } from '@prisma/client';
-import { DocumentStatus, SigningStatus } from '@prisma/client';
+import { DocumentStatus, RecipientRole, SigningStatus } from '@prisma/client';
 
 import { AppError, AppErrorCode } from '../../errors/app-error';
 import { assertRecipientNotExpired } from '../../utils/recipients';
@@ -9,8 +9,15 @@ import { assertRecipientNotExpired } from '../../utils/recipients';
  */
 export const assertRecipientCanComplete = (
   envelope: Pick<Envelope, 'id' | 'status'>,
-  recipient: Pick<Recipient, 'id' | 'signingStatus' | 'expiresAt'>,
+  recipient: Pick<Recipient, 'id' | 'signingStatus' | 'expiresAt' | 'role'>,
 ) => {
+  if (recipient.role === RecipientRole.CC) {
+    throw new AppError(AppErrorCode.INVALID_REQUEST, {
+      message: 'A copy recipient cannot complete a document',
+      statusCode: 403,
+    });
+  }
+
   // A retried or duplicate completion request for an already signed
   // recipient throws a code the router resolves idempotently. This must be
   // checked before the envelope status guard since the envelope may have

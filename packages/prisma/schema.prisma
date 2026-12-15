@@ -463,6 +463,15 @@ enum EnvelopeType {
   TEMPLATE
 }
 
+model AbsPaperReturn {
+  envelopeId   String   @id
+  recipientId  Int
+  createdAt    DateTime @default(now())
+  sha256       String   @db.VarChar(64)
+  encryptedPdf String
+  envelope     Envelope @relation(fields: [envelopeId], references: [id], onDelete: Cascade)
+}
+
 /// @zod.import(["import { ZDocumentAuthOptionsSchema } from '@documenso/lib/types/document-auth';", "import { ZDocumentFormValuesSchema } from '@documenso/lib/types/document-form-values';", "import { ZSignatureLevelSchema } from '@documenso/lib/types/signature-level';"])
 model Envelope {
   id          String  @id
@@ -519,6 +528,7 @@ model Envelope {
   documentMeta   DocumentMeta @relation(fields: [documentMetaId], references: [id])
 
   envelopeAttachments EnvelopeAttachment[]
+  paperReturn         AbsPaperReturn?
 
   @@index([type])
   @@index([status])

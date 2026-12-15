@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { PDF_SIZE_A4_72PPI } from '@documenso/lib/constants/pdf';
 import { AppError, AppErrorCode } from '@documenso/lib/errors/app-error';
+import { decryptSecondaryData } from '@documenso/lib/server-only/crypto/decrypt';
 import { getEnvelopeById, getEnvelopeWhereInput } from '@documenso/lib/server-only/envelope/get-envelope-by-id';
 import { generateAuditLogPdf } from '@documenso/lib/server-only/pdf/generate-audit-log-pdf';
 import { generateCertificatePdf } from '@documenso/lib/server-only/pdf/generate-certificate-pdf';
 import { getApiTokenByToken } from '@documenso/lib/server-only/public-api/get-api-token-by-token';
+import { isHomeFrontLease } from '@documenso/lib/utils/abs-lease';
 import { isDocumentCompleted } from '@documenso/lib/utils/document';
 import { buildTeamWhereQuery } from '@documenso/lib/utils/teams';
 import { prisma } from '@documenso/prisma';
@@ -48,6 +51,98 @@ const resolveApiToken = async (authorizationHeader: string | undefined) => {
 };
 
 export const downloadRoute = new Hono<HonoEnv>()
+  .get('/paper-returns', async (c) => {
+    const token = await resolveApiToken(c.req.header('authorization')).catch(() => null);
+    if (!token) {
+      return c.json({ error: 'Authentication required' }, 401);
+    }
+    const returns = await prisma.absPaperReturn.findMany({
+      where: {
+        envelope: {
+          teamId: token.teamId,
+          userId: token.user.id,
+          deletedAt: null,
+          status: 'PENDING',
+          type: 'DOCUMENT',
+          externalId: {
+            startsWith: 'abs-lease-',
+          },
+        },
+      },
+      select: {
+        envelopeId: true,
+        envelope: {
+          select: {
+            title: true,
+            externalId: true,
+          },
+        },
+      },
+    });
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(
+      returns
+        .filter((row) => isHomeFrontLease(row.envelope))
+        .map((row) => ({
+          envelopeId: row.envelopeId,
+          reference: row.envelope.externalId,
+        })),
+    );
+  })
+  .get(
+    '/envelope/:envelopeId/paper-return',
+    sValidator('param', ZDownloadEnvelopeAuditLogPdfRequestParamsSchema),
+    async (c) => {
+      const { envelopeId } = c.req.valid('param');
+      const token = await resolveApiToken(c.req.header('authorization')).catch(() => null);
+      if (!token) {
+        return c.json({ error: 'Authentication required' }, 401);
+      }
+      const envelope = await getEnvelopeById({
+        id: {
+          type: 'envelopeId',
+          id: envelopeId,
+        },
+        type: EnvelopeType.DOCUMENT,
+        userId: token.user.id,
+        teamId: token.teamId,
+      }).catch(() => null);
+      if (
+        !envelope ||
+        envelope.userId !== token.user.id ||
+        envelope.teamId !== token.teamId ||
+        envelope.deletedAt ||
+        !isHomeFrontLease(envelope) ||
+        envelope.status !== DocumentStatus.PENDING
+      ) {
+        return c.json({ error: 'Paper return unavailable' }, 404);
+      }
+      const receipt = await prisma.absPaperReturn.findUnique({
+        where: {
+          envelopeId: envelope.id,
+        },
+      });
+      if (!receipt || !envelope.recipients.some((r) => r.id === receipt.recipientId && r.role === 'SIGNER')) {
+        return c.json({ error: 'Paper return unavailable' }, 404);
+      }
+      const data = decryptSecondaryData(receipt.encryptedPdf);
+      const pdf = Buffer.from(data ?? '', 'base64');
+      if (!data || createHash('sha256').update(pdf).digest('hex') !== receipt.sha256) {
+        return c.json({ error: 'Paper return unavailable' }, 500);
+      }
+      return new Response(new Uint8Array(pdf), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'attachment; filename="paper-lease.pdf"',
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': 'sandbox',
+          'X-Content-SHA256': receipt.sha256,
+          'X-ABS-Request': envelope.externalId ?? '',
+        },
+      });
+    },
+  )
   /**
    * Download an envelope item by its ID.
    * Requires API key authentication via Authorization header.

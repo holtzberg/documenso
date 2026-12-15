@@ -37,6 +37,7 @@ export const handleSignatureFieldClick = async (
   if (!signatureToInsert) {
     signatureToInsert = await SignFieldSignatureDialog.call({
       fullName,
+      blueInk: field.fieldMeta.blueInk,
       typedSignatureEnabled,
       uploadSignatureEnabled,
       drawSignatureEnabled,

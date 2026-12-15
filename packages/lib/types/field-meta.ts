@@ -209,6 +209,7 @@ export const ZDropdownFieldMeta = ZBaseFieldMeta.extend({
 export type TDropdownFieldMeta = z.infer<typeof ZDropdownFieldMeta>;
 
 export const ZSignatureFieldMeta = ZBaseFieldMeta.extend({
+  blueInk: z.boolean().optional(),
   type: z.literal('signature'),
   overflow: ZFieldOverflowMode.optional().default(DEFAULT_SIGNATURE_OVERFLOW_MODE),
 });

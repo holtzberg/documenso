@@ -11,6 +11,7 @@ import { getEmailContext } from '../../../server-only/email/get-email-context';
 import { assertOrganisationRatesAndLimits } from '../../../server-only/rate-limit/assert-organisation-rates-and-limits';
 import { DOCUMENT_AUDIT_LOG_TYPE } from '../../../types/document-audit-logs';
 import { extractDerivedDocumentEmailSettings } from '../../../types/document-email';
+import { type CompletionDelivery, completionAudience } from '../../../utils/completion-audience';
 import { createDocumentAuditLogData } from '../../../utils/document-audit-logs';
 import { unsafeBuildEnvelopeIdQuery } from '../../../utils/envelope';
 import { isRecipientEmailValidForSending } from '../../../utils/recipients';
@@ -20,7 +21,15 @@ import { formatDocumentsPath } from '../../../utils/teams';
 import type { JobRunIO } from '../../client/_internal/job';
 import type { TSendDocumentCompletedEmailsJobDefinition } from './send-document-completed-emails';
 
-export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmailsJobDefinition; io: JobRunIO }) => {
+export const run = async ({
+  payload,
+  io,
+  delivery,
+}: {
+  payload: TSendDocumentCompletedEmailsJobDefinition;
+  io: JobRunIO;
+  delivery: CompletionDelivery;
+}) => {
   const { envelopeId, requestMetadata } = payload;
 
   const envelope = await prisma.envelope.findUnique({
@@ -86,21 +95,9 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
   const { user: owner } = envelope;
 
   const emailSettings = extractDerivedDocumentEmailSettings(envelope.documentMeta);
-  const isDocumentCompletedEmailEnabled = emailSettings.documentCompleted;
-  const isOwnerDocumentCompletedEmailEnabled = emailSettings.ownerDocumentCompleted;
-
-  // Send email to document owner if:
-  // 1. Owner document completed emails are enabled AND
-  // 2. Either:
-  //    - The owner is not a recipient, OR
-  //    - Recipient emails are disabled
-  const shouldEmailOwner =
-    isOwnerDocumentCompletedEmailEnabled &&
-    (!envelope.recipients.find((recipient) => recipient.email === owner.email) || !isDocumentCompletedEmailEnabled);
-
-  const recipientsToNotify = isDocumentCompletedEmailEnabled
-    ? envelope.recipients.filter((recipient) => isRecipientEmailValidForSending(recipient))
-    : [];
+  const { shouldEmailOwner, recipients } = completionAudience(envelope, delivery, emailSettings, owner.email);
+  const recipientsToNotify = recipients.filter(isRecipientEmailValidForSending);
+  const isResending = delivery.kind === 'signer-copy';
 
   // One check covers every completion email, so a block stops them all. So does a rule that turns
   // off the organisation's emails, as if they were already off.
@@ -209,7 +206,7 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
       // A CC recipient never asked to be part of this document, so their completion
       // email is effectively unsolicited. Meter it against the organisation email
       // quota/stats so it is correctly logged.
-      if (recipient.role === RecipientRole.CC) {
+      if (isResending || recipient.role === RecipientRole.CC) {
         try {
           await assertOrganisationRatesAndLimits({
             organisationId,
@@ -219,7 +216,7 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
           });
         } catch (_err) {
           io.logger.warn({
-            msg: 'CC completion email dropped: org email limit exceeded',
+            msg: 'Completion email dropped: org email limit exceeded',
             organisationId,
             recipientId: recipient.id,
             envelopeId: envelope.id,
@@ -243,7 +240,7 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
       const template = createElement(DocumentCompletedEmailTemplate, {
         documentName: envelope.title,
         assetBaseUrl,
-        downloadLink: recipient.email === owner.email ? documentOwnerDownloadLink : downloadLink,
+        downloadLink,
         customBody:
           isDirectTemplate && envelope.documentMeta?.message
             ? renderCustomEmailTemplate(envelope.documentMeta.message, customEmailTemplate)
@@ -291,7 +288,7 @@ export const run = async ({ payload, io }: { payload: TSendDocumentCompletedEmai
             recipientName: recipient.name,
             recipientId: recipient.id,
             recipientRole: recipient.role,
-            isResending: false,
+            isResending,
           },
         }),
       });

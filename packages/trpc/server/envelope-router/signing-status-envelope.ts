@@ -12,30 +12,24 @@ import {
 export const signingStatusEnvelopeRoute = maybeAuthenticatedProcedure
   .input(ZSigningStatusEnvelopeRequestSchema)
   .output(ZSigningStatusEnvelopeResponseSchema)
-  .query(async ({ input, ctx }) => {
+  .query(async ({ input }) => {
     const { token } = input;
-
-    ctx.logger.info({
-      input: {
-        token,
-      },
-    });
 
     const envelope = await prisma.envelope.findFirst({
       where: {
         type: EnvelopeType.DOCUMENT,
+        deletedAt: null,
         recipients: {
           some: {
             token,
+            documentDeletedAt: null,
           },
         },
       },
-      include: {
+      select: {
+        status: true,
         recipients: {
           select: {
-            id: true,
-            name: true,
-            email: true,
             signingStatus: true,
             role: true,
           },

@@ -1,5 +1,6 @@
 import { AdminRuleEngine } from '@documenso/ee/server-only/admin-rules/admin-rule-engine';
 import DocumentInviteEmailTemplate from '@documenso/email/templates/document-invite';
+import { isHomeFrontLease, isLeaseCopy } from '@documenso/lib/utils/abs-lease';
 import { isRecipientEmailValidForSending } from '@documenso/lib/utils/recipients';
 import { prisma } from '@documenso/prisma';
 import { msg } from '@lingui/core/macro';
@@ -31,7 +32,7 @@ import type { JobRunIO } from '../../client/_internal/job';
 import type { TSendSigningEmailJobDefinition } from './send-signing-email';
 
 export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefinition; io: JobRunIO }) => {
-  const { userId, documentId, recipientId, requestMetadata } = payload;
+  const { userId, documentId, recipientId, requestMetadata, viewOnlyCopy } = payload;
 
   const [user, envelope, recipient] = await Promise.all([
     prisma.user.findFirstOrThrow({
@@ -55,7 +56,7 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
           },
           EnvelopeType.DOCUMENT,
         ),
-        status: DocumentStatus.PENDING,
+        status: viewOnlyCopy ? undefined : DocumentStatus.PENDING,
       },
       include: {
         documentMeta: true,
@@ -83,7 +84,17 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
 
   const { documentMeta, team } = envelope;
 
-  if (recipient.role === RecipientRole.CC) {
+  // A queued copy may never become a signing request, even if a recipient changed.
+  if (
+    recipient.envelopeId !== envelope.id ||
+    (viewOnlyCopy
+      ? !isHomeFrontLease(envelope) ||
+        envelope.status !== DocumentStatus.PENDING ||
+        envelope.deletedAt ||
+        !isLeaseCopy(envelope.id, recipient) ||
+        !isRecipientEmailValidForSending(recipient)
+      : recipient.role === RecipientRole.CC)
+  ) {
     return;
   }
 
@@ -176,14 +187,16 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
   const customEmail = envelope?.documentMeta;
   const isDirectTemplate = envelope.source === DocumentSource.TEMPLATE_DIRECT_LINK;
 
-  const recipientEmailType = RECIPIENT_ROLE_TO_EMAIL_TYPE[recipient.role];
+  // The email uses view-only language. The actual recipient remains CC and never blocks sealing.
+  const emailRole = recipient.role === RecipientRole.CC ? RecipientRole.VIEWER : recipient.role;
+  const recipientEmailType = RECIPIENT_ROLE_TO_EMAIL_TYPE[emailRole];
 
   const { email, name } = recipient;
-  const selfSigner = email === user.email;
+  const selfSigner = !viewOnlyCopy && email === user.email;
 
   const i18n = await getI18nInstance(emailLanguage);
 
-  const recipientActionVerb = i18n._(RECIPIENT_ROLES_DESCRIPTION[recipient.role].actionVerb).toLowerCase();
+  const recipientActionVerb = i18n._(RECIPIENT_ROLES_DESCRIPTION[emailRole].actionVerb).toLowerCase();
 
   let emailMessage = customEmail?.message || '';
   let emailSubject = i18n._(msg`Please ${recipientActionVerb} this document`);
@@ -217,6 +230,13 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
     }
   }
 
+  if (viewOnlyCopy) {
+    emailSubject = i18n._(msg`Your view-only copy of the ABS lease`);
+    emailMessage = i18n._(
+      msg`You received a copy of this lease for review. No signature is needed from you. Please keep your link private.`,
+    );
+  }
+
   const customEmailTemplate = {
     'signer.name': name,
     'signer.email': email,
@@ -224,7 +244,7 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
   };
 
   const assetBaseUrl = NEXT_PUBLIC_WEBAPP_URL() || 'http://localhost:3000';
-  const signDocumentLink = `${NEXT_PUBLIC_WEBAPP_URL()}/sign/${recipient.token}`;
+  const signDocumentLink = `${NEXT_PUBLIC_WEBAPP_URL()}/sign/${recipient.token}${viewOnlyCopy ? '/complete' : ''}`;
   const reportUrl = `${NEXT_PUBLIC_WEBAPP_URL()}/report/${recipient.token}`;
 
   const showNewAccountWarning =
@@ -242,7 +262,7 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
     assetBaseUrl,
     signDocumentLink,
     customBody: renderCustomEmailTemplate(emailMessage, customEmailTemplate),
-    role: recipient.role,
+    role: emailRole,
     selfSigner,
     organisationType,
     teamName: team?.name,
@@ -289,7 +309,9 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
         },
         from: senderEmail,
         replyTo: replyToEmail,
-        subject: renderCustomEmailTemplate(documentMeta?.subject || emailSubject, customEmailTemplate),
+        subject: viewOnlyCopy
+          ? emailSubject
+          : renderCustomEmailTemplate(documentMeta?.subject || emailSubject, customEmailTemplate),
         html,
         text,
         headers: buildEnvelopeEmailHeaders({
@@ -315,13 +337,14 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
     });
   });
 
-  // Compute the first reminder time based on the envelope's effective settings.
-  await updateRecipientNextReminder({
-    recipientId: recipient.id,
-    envelopeId: envelope.id,
-    sentAt,
-    lastReminderSentAt: null,
-  });
+  if (!viewOnlyCopy) {
+    await updateRecipientNextReminder({
+      recipientId: recipient.id,
+      envelopeId: envelope.id,
+      sentAt,
+      lastReminderSentAt: null,
+    });
+  }
 
   await prisma.documentAuditLog.create({
     data: createDocumentAuditLogData({

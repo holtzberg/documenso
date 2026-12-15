@@ -8,7 +8,7 @@
 // relation to the jobs triggered after a rejection.
 import { jobs } from '@documenso/lib/jobs/client';
 import { prisma } from '@documenso/prisma';
-import { DocumentStatus, EnvelopeType, SigningStatus } from '@prisma/client';
+import { DocumentStatus, EnvelopeType, RecipientRole, SigningStatus } from '@prisma/client';
 
 import { AppError, AppErrorCode } from '../../errors/app-error';
 import { DOCUMENT_AUDIT_LOG_TYPE } from '../../types/document-audit-logs';
@@ -55,7 +55,7 @@ export async function rejectDocumentWithToken({ token, id, reason, requestMetada
     });
   }
 
-  if (recipient.signingStatus !== SigningStatus.NOT_SIGNED) {
+  if (recipient.role === RecipientRole.CC || recipient.signingStatus !== SigningStatus.NOT_SIGNED) {
     throw new AppError(AppErrorCode.INVALID_REQUEST, {
       message: `Recipient ${recipient.id} has already actioned this document`,
     });
@@ -80,7 +80,7 @@ export async function rejectDocumentWithToken({ token, id, reason, requestMetada
       });
     }
 
-    if (lockedRecipient?.signingStatus !== SigningStatus.NOT_SIGNED) {
+    if (lockedRecipient?.role === RecipientRole.CC || lockedRecipient?.signingStatus !== SigningStatus.NOT_SIGNED) {
       throw new AppError(AppErrorCode.INVALID_REQUEST, {
         message: `Recipient ${recipient.id} has already actioned this document`,
       });

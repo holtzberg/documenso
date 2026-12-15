@@ -19,6 +19,10 @@ const isASCII = (str: string) => /^\p{ASCII}*$/u.test(str);
 export const getSignatureFontFamily = (typedSignatureText: string): string =>
   isASCII(typedSignatureText) ? SIGNATURE_FONT_FAMILY_CAVEAT : SIGNATURE_FONT_FAMILY_NOTO;
 
+// Keep the whole name in a single supported family, including names outside the Latin alphabet.
+export const getBlueSignatureFont = (name: string) =>
+  /^[\u0020-\u007e\u00c0-\u00ff\u2010\u2019]*$/u.test(name) ? 'Allura' : SIGNATURE_FONT_FAMILY_NOTO;
+
 export const PDF_SIZE_A4_72PPI = {
   width: 595,
   height: 842,

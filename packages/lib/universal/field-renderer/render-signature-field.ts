@@ -4,6 +4,7 @@ import { DEFAULT_SIGNATURE_TEXT_FONT_SIZE, getSignatureFontFamily } from '../../
 import { AppError } from '../../errors/app-error';
 import type { TSignatureFieldMeta } from '../../types/field-meta';
 import { resolveFieldOverflowMode } from '../../types/field-meta';
+import { drawBlueSignature } from './blue-signature';
 import { calculateOverflowLayout } from './calculate-overflow-layout';
 import { createFieldHoverInteraction, upsertFieldGroup, upsertFieldRect } from './field-generic-items';
 import type { FieldToRender, RenderFieldElementOptions } from './field-renderer';
@@ -181,6 +182,22 @@ const createFieldSignature = (field: FieldToRender, options: RenderFieldElementO
   // Whether we're rendering the field type name (like "Signature") vs actual signed content.
   // Overflow should not apply to the label.
   const isLabel = !signature?.typedSignature;
+
+  if (fieldMeta?.blueInk && !isLabel) {
+    fieldText.setAttrs({ text: textToRender, x: 0, y: 0, width: fieldWidth, height: fieldHeight });
+    fieldText.sceneFunc((context) => {
+      drawBlueSignature(context._context, textToRender, fieldText.width(), fieldText.height(), 'field');
+    });
+
+    if (typeof document !== 'undefined' && document.fonts && !document.fonts.check('100px Allura')) {
+      void document.fonts
+        .load('100px Allura')
+        .then(() => fieldText.getLayer()?.batchDraw())
+        .catch(() => undefined);
+    }
+
+    return { node: fieldText, isImageSignature: false, isLabel };
+  }
 
   const overflowLayout = calculateOverflowLayout({
     overflowMode: resolveFieldOverflowMode(fieldMeta),

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Canvas, Image as SkiaImage } from '@documenso/skia-canvas';
 import { PDF, PdfArray, PdfDict, PdfNumber } from '@libpdf/core';
+import { Prisma } from '@prisma/client';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -23,7 +24,7 @@ type PixelMatcher = (r: number, g: number, b: number) => boolean;
 const isRed: PixelMatcher = (r, g, b) => r > 180 && g < 90 && b < 90;
 const isBlue: PixelMatcher = (r, g, b) => r < 90 && g < 90 && b > 180;
 
-type Overlay = Pick<Parameters<typeof insertPageOverlays>[0], 'contents' | 'images'>;
+type Overlay = Pick<Parameters<typeof insertPageOverlays>[0], 'contents' | 'images' | 'fields'>;
 
 /**
  * A red stroked rectangle content at `RECT`.
@@ -403,5 +404,77 @@ describe('insertPageOverlays', () => {
     await expect(insertPageOverlays({ pdfDoc, fields: [], contents, images: new Map() })).rejects.toMatchObject({
       code: 'MISSING_CONTENT_IMAGE',
     });
+  }, 60000);
+});
+
+describe('ABS signature ink', () => {
+  it.each([
+    { mode: 'CPI lease', name: 'alexandra morgan', x: 33, y: 593.25, width: 199, height: 12.5 },
+    { mode: 'standard lease', name: 'Alex Éxample', x: 33, y: 640.5, width: 199, height: 16.5 },
+    { mode: 'Schedule A', name: 'Alexandra Morgan', x: 36, y: 650.5, width: 213, height: 27 },
+    {
+      mode: 'long name',
+      name: 'Alexandra Magdalena Éxample Fitzsimons-Silverstone',
+      x: 33,
+      y: 593.25,
+      width: 199,
+      height: 12.5,
+    },
+    { mode: 'draw', name: null, x: 33, y: 593.25, width: 199, height: 12.5 },
+  ])('renders blue inside the printed line for $mode', async ({ name, x, y, width, height }) => {
+    const draw = new Canvas(220, 42);
+    const ctx = draw.getContext('2d');
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#1949bb';
+    ctx.beginPath();
+    ctx.moveTo(5, 25);
+    ctx.bezierCurveTo(40, -15, 70, 62, 216, 6);
+    ctx.stroke();
+
+    const { actual, scale } = await roundtrip({
+      size: { width: 612, height: 792 },
+      matchPixel: (red, green, blue) => blue > 150 && red < 105 && green < 136,
+      overlay: {
+        fields: [
+          {
+            id: 1,
+            secondaryId: 'signature',
+            envelopeId: 'lease',
+            envelopeItemId: 'page',
+            recipientId: 1,
+            externalId: null,
+            groupId: null,
+            type: 'SIGNATURE',
+            page: 1,
+            positionX: new Prisma.Decimal((x * 100) / 612),
+            positionY: new Prisma.Decimal((y * 100) / 792),
+            width: new Prisma.Decimal((width * 100) / 612),
+            height: new Prisma.Decimal((height * 100) / 792),
+            customText: '',
+            inserted: true,
+            fieldMeta: { type: 'signature', fontSize: Math.min(18, height), blueInk: true, overflow: 'auto' },
+            signature: {
+              id: 1,
+              created: new Date(0),
+              recipientId: 1,
+              fieldId: 1,
+              typedSignature: name,
+              signatureImageAsBase64: !name ? await draw.toDataURL('png') : null,
+            },
+          },
+        ],
+      },
+    });
+    const inkWidth = (actual.maxX - actual.minX + 1) / scale;
+    expect(inkWidth).toBeGreaterThan(30);
+    if (name) {
+      expect(inkWidth / width).toBeGreaterThanOrEqual(0.89);
+      expect(inkWidth / width).toBeLessThanOrEqual(0.91);
+      expect(Math.abs((actual.minX + actual.maxX) / (2 * scale) - x - width / 2)).toBeLessThan(1.5);
+    }
+    expect(actual.minX).toBeGreaterThanOrEqual(x * scale - 1);
+    expect(actual.maxX).toBeLessThan((x + width) * scale + 1);
+    expect(actual.minY).toBeGreaterThanOrEqual(y * scale - 1);
+    expect(actual.maxY).toBeLessThan((y + height) * scale + 1);
   }, 60000);
 });
