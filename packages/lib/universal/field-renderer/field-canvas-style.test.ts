@@ -7,6 +7,7 @@ import {
   getPixelValue,
   getRenderableColor,
   isDefaultFieldBackground,
+  resolveFieldCanvasStyle,
 } from './field-canvas-style';
 import type { FieldToRender } from './field-renderer';
 
@@ -130,5 +131,23 @@ describe('getFieldCanvasStyleCacheKey', () => {
   it('includes validation state', () => {
     expect(getFieldCanvasStyleCacheKey(createField({ isValidating: false }))).toBe('SIGNATURE:false:false:false');
     expect(getFieldCanvasStyleCacheKey(createField({ isValidating: true }))).toBe('SIGNATURE:false:false:true');
+  });
+});
+
+describe('signer highlights', () => {
+  it('clears the highlight on insertion and restores it on undo in the same cache', () => {
+    const cache = new Map();
+    const blank = createField();
+    const active = resolveFieldCanvasStyle(blank, 'sign', cache);
+    expect(active?.borderWidth).toBe(1);
+    expect(active?.backgroundColor).toBe('rgba(219, 234, 254, 0.65)');
+    expect(resolveFieldCanvasStyle(createField({ inserted: true }), 'sign', cache)).toMatchObject({
+      backgroundColor: KONVA_TRANSPARENT_FILL,
+      borderWidth: 0,
+    });
+    expect(resolveFieldCanvasStyle(blank, 'sign', cache)).toEqual(active);
+    expect(resolveFieldCanvasStyle(createField({ isValidating: true }), 'sign', cache)).toBeUndefined();
+    expect(resolveFieldCanvasStyle(blank, 'edit', cache)).toBeUndefined();
+    expect(resolveFieldCanvasStyle(blank, 'export', cache)).toBeUndefined();
   });
 });

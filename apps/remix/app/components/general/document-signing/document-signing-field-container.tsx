@@ -117,7 +117,17 @@ export const DocumentSigningFieldContainer = ({
   };
 
   return (
-    <FieldRootContainer color={getRecipientColorStyles(field.fieldMeta?.readOnly ? 'readOnly' : 0)} field={field}>
+    <FieldRootContainer
+      color={getRecipientColorStyles(field.fieldMeta?.readOnly ? 'readOnly' : 'blue')}
+      field={field}
+      className={
+        field.fieldMeta?.readOnly
+          ? undefined
+          : field.inserted
+            ? 'bg-transparent ring-0 hover:bg-transparent'
+            : 'bg-blue-100/65 ring-1 ring-[#6994be] hover:bg-blue-100 data-[validate=true]:ring-orange-400'
+      }
+    >
       {!field.inserted && !loading && !readOnlyField && (
         <button
           type="submit"

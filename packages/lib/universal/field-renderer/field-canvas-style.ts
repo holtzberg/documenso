@@ -167,7 +167,18 @@ export const resolveFieldCanvasStyle = (
     return cache.get(cacheKey);
   }
 
-  const style = computeFieldCanvasStyleFromProbe(field);
+  const custom = computeFieldCanvasStyleFromProbe(field);
+  let style = custom;
+
+  // Respect embedded themes and keep the pending-field warning distinct.
+  if (!custom?.backgroundColor && !custom?.borderColor && !field.isValidating && !field.fieldMeta?.readOnly) {
+    style = {
+      ...custom,
+      backgroundColor: field.inserted ? KONVA_TRANSPARENT_FILL : 'rgba(219, 234, 254, 0.65)',
+      borderColor: field.inserted ? KONVA_TRANSPARENT_FILL : '#6994be',
+      borderWidth: field.inserted ? 0 : 1,
+    };
+  }
 
   cache?.set(cacheKey, style);
 

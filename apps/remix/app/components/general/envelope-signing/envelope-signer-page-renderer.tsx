@@ -161,15 +161,12 @@ export const EnvelopeSignerPageRenderer = ({ pageData }: { pageData: PageRenderD
 
   const isFieldHighlightedAsPending = (fieldId: number) => showPendingFieldTooltip && pendingFieldIds.has(fieldId);
 
-  /**
-   * Fields on the signing page are green, orange while highlighted as pending.
-   */
   const getSigningFieldColor = (field: Pick<Field, 'id' | 'fieldMeta'>): TRecipientColor => {
     if (ZFieldMetaSchema.safeParse(field.fieldMeta).data?.readOnly) {
       return 'readOnly';
     }
 
-    return isFieldHighlightedAsPending(field.id) ? 'orange' : 'green';
+    return isFieldHighlightedAsPending(field.id) ? 'orange' : 'blue';
   };
 
   /**
