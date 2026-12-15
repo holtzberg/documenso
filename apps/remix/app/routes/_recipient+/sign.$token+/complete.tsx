@@ -177,29 +177,27 @@ const CompletedSigningPage = ({ loaderData }: Route.ComponentProps) => {
             <ClockIcon className="size-10 text-muted-foreground" aria-hidden="true" />
           )}
           <h1 className="mt-5 font-semibold text-2xl tracking-tight sm:text-3xl">
-            {complete ? (
-              <Trans>Your signed PDF is ready</Trans>
-            ) : rejected ? (
+            {rejected ? (
               <Trans>Document declined</Trans>
+            ) : signer ? (
+              <Trans>Document Signed</Trans>
+            ) : complete ? (
+              <Trans>Your signed PDF is ready</Trans>
             ) : current === 'PROCESSING' ? (
               <Trans>Preparing your signed PDF</Trans>
-            ) : signer ? (
-              <Trans>Your signature was recorded</Trans>
             ) : (
               <Trans>Waiting for signatures</Trans>
             )}
           </h1>
           <p className="mt-3 max-w-full break-words font-medium">{title}</p>
           <p className="mt-2 text-muted-foreground text-sm leading-relaxed">
-            {complete && emailEnabled && (
-              <Trans>Keep your private link safe. Anyone with access to it may be able to view the PDF.</Trans>
-            )}
+            {complete && <Trans>Everyone has signed. Please keep your private download link safe.</Trans>}
             {!complete &&
               !rejected &&
               (isError ? (
                 <Trans>We could not check the latest status. Reopen your invitation to try again.</Trans>
               ) : current === 'PROCESSING' ? (
-                <Trans>The download will appear here automatically.</Trans>
+                <Trans>Preparing the final PDF. Your download will appear here automatically.</Trans>
               ) : (
                 <Trans>The final PDF will be available here once everyone has signed.</Trans>
               ))}

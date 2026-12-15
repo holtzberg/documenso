@@ -38,7 +38,7 @@ describe('Signed document links', () => {
     for (const recipientId of [cc.id, 991]) {
       expect(completionAudience(envelope, { ...request, recipientId }, enabled, owner)).toEqual(nobody);
     }
-    for (const change of [
+    const invalidCases: Partial<Parameters<typeof completionAudience>[0]>[] = [
       { status: 'PENDING' },
       { status: 'REJECTED' },
       { status: 'DRAFT' },
@@ -47,7 +47,8 @@ describe('Signed document links', () => {
       { recipients: [{ ...signer, documentDeletedAt: new Date() }] },
       { recipients: [{ ...signer, signingStatus: 'NOT_SIGNED' }] },
       { recipients: [{ ...signer, role: 'VIEWER' }] },
-    ] as const) {
+    ];
+    for (const change of invalidCases) {
       expect(completionAudience({ ...envelope, ...change }, request, enabled, owner)).toEqual(nobody);
     }
     expect(completionAudience(envelope, request, { ...enabled, documentCompleted: false }, owner)).toEqual(nobody);
