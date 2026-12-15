@@ -1,4 +1,6 @@
 import { getEnvelopeById } from '@documenso/lib/server-only/envelope/get-envelope-by-id';
+import { isHomeFrontLease } from '@documenso/lib/utils/abs-lease';
+import { prisma } from '@documenso/prisma';
 
 import { authenticatedProcedure } from '../trpc';
 import { getEnvelopeMeta, ZGetEnvelopeRequestSchema, ZGetEnvelopeResponseSchema } from './get-envelope.types';
@@ -17,7 +19,7 @@ export const getEnvelopeRoute = authenticatedProcedure
       },
     });
 
-    return await getEnvelopeById({
+    const envelope = await getEnvelopeById({
       userId: user.id,
       teamId,
       id: {
@@ -26,4 +28,16 @@ export const getEnvelopeRoute = authenticatedProcedure
       },
       type: null,
     });
+    if (!isHomeFrontLease(envelope) || envelope.userId !== user.id || envelope.teamId !== teamId) {
+      return envelope;
+    }
+    const receipt = await prisma.absPaperReturn.findUnique({
+      where: {
+        envelopeId: envelope.id,
+      },
+      select: {
+        createdAt: true,
+      },
+    });
+    return receipt ? { ...envelope, paperReceivedAt: receipt.createdAt.toISOString() } : envelope;
   });

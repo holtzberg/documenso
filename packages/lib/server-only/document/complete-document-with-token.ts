@@ -14,12 +14,12 @@ import {
   WebhookTriggerEvents,
 } from '@prisma/client';
 import { DateTime } from 'luxon';
-
 import { AppError, AppErrorCode } from '../../errors/app-error';
 import { jobs } from '../../jobs/client';
 import type { TRecipientAccessAuth } from '../../types/document-auth';
 import { isTspEnvelope } from '../../types/signature-level';
 import { mapEnvelopeToWebhookDocumentPayload, ZWebhookDocumentSchema } from '../../types/webhook-payload';
+import { isHomeFrontLease } from '../../utils/abs-lease';
 import { extractDocumentAuthMethods } from '../../utils/document-auth';
 import type { EnvelopeIdOptions } from '../../utils/envelope';
 import { mapSecondaryIdToDocumentId, unsafeBuildEnvelopeIdQuery } from '../../utils/envelope';
@@ -140,6 +140,22 @@ export const completeDocumentWithToken = async ({
     }
 
     assertRecipientCanComplete(lockedEnvelope, lockedRecipient);
+    if (
+      isHomeFrontLease(envelope) &&
+      (await tx.absPaperReturn.findUnique({
+        where: {
+          envelopeId: envelope.id,
+        },
+        select: {
+          envelopeId: true,
+        },
+      }))
+    ) {
+      throw new AppError(AppErrorCode.INVALID_REQUEST, {
+        message: 'A paper copy is awaiting Finance review.',
+        statusCode: 409,
+      });
+    }
 
     let fields = await tx.field.findMany({
       where: {

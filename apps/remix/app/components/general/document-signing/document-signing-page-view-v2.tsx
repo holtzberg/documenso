@@ -72,6 +72,7 @@ export const DocumentSigningPageViewV2 = () => {
 
   const { t } = useLingui();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [returned, setReturned] = useState(false);
 
   const paperOption =
     !isEmbed &&
@@ -90,6 +91,22 @@ export const DocumentSigningPageViewV2 = () => {
 
     return getRemainingFields(fields);
   }, [recipient.role, recipientFields, selectedAssistantRecipientFields]);
+
+  if (paperOption && (returned || envelope.paperReceived)) {
+    return (
+      <main className="mx-auto max-w-xl px-6 py-20 text-center">
+        <h1 className="font-semibold text-2xl">
+          <Trans>Paper copy received</Trans>
+        </h1>
+        <p className="mt-3 text-muted-foreground">
+          <Trans>
+            ABS Finance will review your signed pages. You don’t need to sign online. Keep the original for your
+            records.
+          </Trans>
+        </p>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen w-screen bg-gray-50 dark:bg-background">
@@ -255,7 +272,7 @@ export const DocumentSigningPageViewV2 = () => {
           ref={scrollableContainerRef}
         >
           <div className="flex flex-col">
-            {paperOption && <LeaseSigningOptions />}
+            {paperOption && <LeaseSigningOptions onReceived={() => setReturned(true)} />}
 
             {/* Horizontal envelope item selector */}
             {envelopeItems.length > 1 && (
@@ -310,7 +327,7 @@ export const DocumentSigningPageViewV2 = () => {
   );
 };
 
-const LeaseSigningOptions = () => {
+const LeaseSigningOptions = ({ onReceived }: { onReceived: () => void }) => {
   const { envelope, recipient, pendingRecipientSigningItems, setShowPendingFieldTooltip } =
     useRequiredEnvelopeSigningContext();
   const { currentEnvelopeItem, setCurrentEnvelopeItem } = useCurrentEnvelopeRender();
@@ -361,13 +378,92 @@ const LeaseSigningOptions = () => {
       <p role="status" className="mx-auto max-w-5xl text-muted-foreground text-sm leading-relaxed empty:hidden">
         {showPaperInstructions && (
           <span className="mt-3 block">
-            <Trans>
-              Print the original PDF, fill in the blanks and sign and date each required page. Arrange a secure return
-              with your ABS contact. Downloading leaves the request open.
-            </Trans>
+            <Trans>Fill in the blanks and sign and date each required page. Downloading leaves the request open.</Trans>
           </span>
         )}
       </p>
+      {envelope.paperUpload && <PaperReturn token={recipient.token} onReceived={onReceived} />}
     </section>
+  );
+};
+
+const PaperReturn = ({ token, onReceived }: { token: string; onReceived: () => void }) => {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState('');
+  const { t } = useLingui();
+  const upload = async () => {
+    if (!file || busy) {
+      return;
+    }
+    setBusy(true);
+    setIssue('');
+    try {
+      const response = await fetch('/abs-paper-return', {
+        method: 'POST',
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        headers: {
+          'Content-Type': 'application/pdf',
+          Authorization: `Bearer ${token}`,
+        },
+        body: file,
+      });
+      const { result } = await response.json();
+      if (response.ok && result === 'received') {
+        onReceived();
+        return;
+      }
+      if (result === 'invalid') {
+        setIssue(t`Use a scanned PDF of all pages up to 4 MB, without passwords or active content.`);
+      } else if (result === 'limited') {
+        setIssue(t`Please try again in an hour or contact ABS Finance.`);
+      } else if (result === 'existing') {
+        setIssue(t`A copy is already with Finance. Contact ABS if you need to replace it.`);
+      } else {
+        setIssue(t`Please reopen your invitation or contact ABS Finance.`);
+      }
+    } catch {
+      setIssue(t`We couldn’t confirm receipt. Reopen your invitation to check before trying again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="mx-auto mt-3 max-w-5xl text-sm">
+      <summary className="cursor-pointer font-medium underline underline-offset-4">
+        <Trans>Signed on paper? Upload your signed copy</Trans>
+      </summary>
+      <p className="my-2 text-muted-foreground">
+        <Trans>
+          Scan all pages into one PDF up to 4 MB. Uploading sends the copy to Finance for review and closes online
+          signing.
+        </Trans>
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="file"
+          className="max-w-full"
+          aria-label={t`Signed lease PDF`}
+          accept="application/pdf,.pdf"
+          disabled={busy}
+          onChange={(event) => {
+            const selected = event.target.files?.[0] ?? null;
+            const oversized = !!selected && selected.size > 4 * 1024 * 1024;
+            setIssue(oversized ? t`Choose a PDF up to 4 MB.` : '');
+            setFile(oversized ? null : selected);
+          }}
+        />
+        <Button type="button" disabled={busy || !file} onClick={() => void upload()}>
+          {busy ? <Trans>Uploading…</Trans> : <Trans>Upload for Finance review</Trans>}
+        </Button>
+      </div>
+      {issue && (
+        <p className="mt-2 text-destructive" role="alert">
+          {issue}
+        </p>
+      )}
+    </details>
   );
 };

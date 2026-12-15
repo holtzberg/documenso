@@ -190,3 +190,11 @@ export const envelopeContentRateLimit = createRateLimit({
   max: 20,
   window: '1m',
 });
+
+export const paperReturnRateLimit = createRateLimit({
+  action: 'recipient.paper-return',
+  max: 6,
+  globalMax: 30,
+  window: '1h',
+  failClosed: true,
+});

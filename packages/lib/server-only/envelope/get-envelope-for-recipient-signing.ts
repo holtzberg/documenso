@@ -15,6 +15,7 @@ import { ZEnvelopeFieldSchema, ZFieldSchema } from '../../types/field';
 import { ZRecipientLiteSchema } from '../../types/recipient';
 import { isTspEnvelope } from '../../types/signature-level';
 import { offersPaperSigning } from '../../utils/abs-lease';
+import { canReturnPaper } from '../../utils/abs-paper';
 import { isRecipientTurnBySigningOrder } from '../../utils/recipient-groups';
 import { isRecipientExpired } from '../../utils/recipients';
 import { isRecipientAuthorized } from '../document/is-recipient-authorized';
@@ -44,6 +45,8 @@ export const ZEnvelopeForSigningResponse = z.object({
     signatureLevel: true,
   }).extend({
     paperSigning: z.boolean().optional(),
+    paperUpload: z.boolean().optional(),
+    paperReceived: z.boolean().optional(),
     documentMeta: DocumentMetaSchema.pick({
       signingOrder: true,
       distributionMethod: true,
@@ -285,10 +288,24 @@ export const getEnvelopeForRecipientSigning = async ({
         name: envelope.team.name || '',
       };
 
+  const paperUpload = canReturnPaper(envelope, recipient);
+  const paperReceived =
+    paperUpload &&
+    !!(await prisma.absPaperReturn.findUnique({
+      where: {
+        envelopeId: envelope.id,
+      },
+      select: {
+        envelopeId: true,
+      },
+    }));
+
   return ZEnvelopeForSigningResponse.parse({
     envelope: {
       ...envelope,
       paperSigning: offersPaperSigning(envelope),
+      paperUpload,
+      paperReceived,
     },
     recipient,
     recipientSignature,
