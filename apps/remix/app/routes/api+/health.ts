@@ -41,6 +41,7 @@ export const loader = async () => {
   return Response.json(
     {
       status: overallStatus,
+      completionEmailMode: 'link-only',
       timestamp: new Date().toISOString(),
       checks,
     },
