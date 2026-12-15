@@ -408,7 +408,20 @@ describe('insertPageOverlays', () => {
 });
 
 describe('ABS signature ink', () => {
-  it.each(['type', 'draw', 'long name'])('renders blue inside the printed lease line for %s', async (mode) => {
+  it.each([
+    { mode: 'CPI lease', name: 'alexandra morgan', x: 33, y: 593.25, width: 199, height: 12.5 },
+    { mode: 'standard lease', name: 'Alex Éxample', x: 33, y: 640.5, width: 199, height: 16.5 },
+    { mode: 'Schedule A', name: 'Alexandra Morgan', x: 36, y: 650.5, width: 213, height: 27 },
+    {
+      mode: 'long name',
+      name: 'Alexandra Magdalena Éxample Fitzsimons-Silverstone',
+      x: 33,
+      y: 593.25,
+      width: 199,
+      height: 12.5,
+    },
+    { mode: 'draw', name: null, x: 33, y: 593.25, width: 199, height: 12.5 },
+  ])('renders blue inside the printed line for $mode', async ({ name, x, y, width, height }) => {
     const draw = new Canvas(220, 42);
     const ctx = draw.getContext('2d');
     ctx.lineWidth = 6;
@@ -433,34 +446,35 @@ describe('ABS signature ink', () => {
             groupId: null,
             type: 'SIGNATURE',
             page: 1,
-            positionX: new Prisma.Decimal((33 * 100) / 612),
-            positionY: new Prisma.Decimal((600 * 100) / 792),
-            width: new Prisma.Decimal((199 * 100) / 612),
-            height: new Prisma.Decimal((11 * 100) / 792),
+            positionX: new Prisma.Decimal((x * 100) / 612),
+            positionY: new Prisma.Decimal((y * 100) / 792),
+            width: new Prisma.Decimal((width * 100) / 612),
+            height: new Prisma.Decimal((height * 100) / 792),
             customText: '',
             inserted: true,
-            fieldMeta: { type: 'signature', fontSize: 11, blueInk: true, overflow: 'auto' },
+            fieldMeta: { type: 'signature', fontSize: Math.min(18, height), blueInk: true, overflow: 'auto' },
             signature: {
               id: 1,
               created: new Date(0),
               recipientId: 1,
               fieldId: 1,
-              typedSignature:
-                mode === 'type'
-                  ? 'Alex Éxample'
-                  : mode === 'long name'
-                    ? 'Alexandra Magdalena Éxample Fitzsimons-Silverstone'
-                    : null,
-              signatureImageAsBase64: mode === 'draw' ? await draw.toDataURL('png') : null,
+              typedSignature: name,
+              signatureImageAsBase64: !name ? await draw.toDataURL('png') : null,
             },
           },
         ],
       },
     });
-    expect(actual.maxX - actual.minX).toBeGreaterThan(30 * scale);
-    expect(actual.minX).toBeGreaterThanOrEqual(33 * scale - 1);
-    expect(actual.maxX).toBeLessThan(232 * scale + 1);
-    expect(actual.minY).toBeGreaterThanOrEqual(599 * scale);
-    expect(actual.maxY).toBeLessThan(612 * scale);
+    const inkWidth = (actual.maxX - actual.minX + 1) / scale;
+    expect(inkWidth).toBeGreaterThan(30);
+    if (name) {
+      expect(inkWidth / width).toBeGreaterThanOrEqual(0.89);
+      expect(inkWidth / width).toBeLessThanOrEqual(0.91);
+      expect(Math.abs((actual.minX + actual.maxX) / (2 * scale) - x - width / 2)).toBeLessThan(1.5);
+    }
+    expect(actual.minX).toBeGreaterThanOrEqual(x * scale - 1);
+    expect(actual.maxX).toBeLessThan((x + width) * scale + 1);
+    expect(actual.minY).toBeGreaterThanOrEqual(y * scale - 1);
+    expect(actual.maxY).toBeLessThan((y + height) * scale + 1);
   }, 60000);
 });

@@ -8,7 +8,13 @@ export const capitalizeSignature = (name: string) =>
 
 // Measure actual ink including swashes, accents and descenders at a reference size.
 // Use the same layout for the pad, the signed field and the PDF overlay.
-export const drawBlueSignature = (ctx: CanvasRenderingContext2D, name: string, width: number, height: number) => {
+export const drawBlueSignature = (
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  width: number,
+  height: number,
+  layout: 'pad' | 'field' = 'pad',
+) => {
   const text = capitalizeSignature(name.trim());
   if (!text || width <= 0 || height <= 0) {
     return;
@@ -41,12 +47,13 @@ export const drawBlueSignature = (ctx: CanvasRenderingContext2D, name: string, w
     return run;
   });
 
-  const scale = Math.min(
-    (width * 0.96) / Math.max(1, right - left + 3),
-    (height * 0.94) / Math.max(1, top + bottom + 3),
-  );
+  const scaleX = (width * 0.9) / Math.max(1, right - left + 2.5);
+  const scaleY = Math.min(scaleX, (height * 0.96) / Math.max(1, top + bottom + 2.5));
+  // The pad has room for natural proportions. Printed lines are much shallower.
+  // Fit the typed ink to 90% of the line and cap its height below the printed header.
+  const horizontal = layout === 'field' ? scaleX : scaleY;
   ctx.translate(width / 2, height / 2);
-  ctx.scale(scale, scale);
+  ctx.scale(horizontal, scaleY);
   ctx.translate(-(right + left) / 2, (top - bottom) / 2);
   for (const run of runs) {
     if (!run.piece) {

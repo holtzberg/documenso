@@ -186,7 +186,7 @@ const createFieldSignature = (field: FieldToRender, options: RenderFieldElementO
   if (fieldMeta?.blueInk && !isLabel) {
     fieldText.setAttrs({ text: textToRender, x: 0, y: 0, width: fieldWidth, height: fieldHeight });
     fieldText.sceneFunc((context) => {
-      drawBlueSignature(context._context, textToRender, fieldText.width(), fieldText.height());
+      drawBlueSignature(context._context, textToRender, fieldText.width(), fieldText.height(), 'field');
     });
 
     if (typeof document !== 'undefined' && document.fonts && !document.fonts.check('100px Allura')) {
