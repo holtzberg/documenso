@@ -25,7 +25,7 @@ export const SEND_DOCUMENT_COMPLETED_EMAILS_JOB_DEFINITION = {
   handler: async ({ payload, io }) => {
     const handler = await import('./send-document-completed-emails.handler');
 
-    await handler.run({ payload, io });
+    await handler.run({ payload, io, delivery: { kind: 'automatic' } });
   },
 } as const satisfies JobDefinition<
   typeof SEND_DOCUMENT_COMPLETED_EMAILS_JOB_DEFINITION_ID,

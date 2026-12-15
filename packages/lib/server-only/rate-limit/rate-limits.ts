@@ -2,6 +2,14 @@ import { createRateLimit } from './rate-limit';
 
 // ---- Auth (Tier 1 - Critical, sends emails) ----
 
+export const signedCopyRateLimit = createRateLimit({
+  action: 'recipient.signed-copy',
+  max: 3,
+  globalMax: 20,
+  window: '1h',
+  failClosed: true,
+});
+
 export const signupRateLimit = createRateLimit({
   action: 'auth.signup',
   max: 3,
