@@ -4,9 +4,22 @@ type Packet = Pick<Envelope, 'externalId' | 'title'>;
 type Copy = Pick<Recipient, 'envelopeId' | 'role' | 'documentDeletedAt' | 'signingStatus' | 'id' | 'sentAt'>;
 const leaseReference = /^abs-lease-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const trialReference = /^abs-test-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+const packetReference = /^abs-packet-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+const counterReference = /^abs-counter-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+const packetTitles = new Set([
+  'Advantage Business Systems — Reviewed lease packet',
+  'Advantage Business Systems — Reviewed LeaseFlex packet',
+  'Advantage Business Systems — Reviewed purchase agreement packet',
+]);
 
 export const isHomeFrontLease = ({ title, externalId }: Packet) =>
   title === 'Advantage Business Systems — Lease agreement' && leaseReference.test(externalId ?? '');
+
+export const supportsInitialLeaseCopies = (packet: Packet) =>
+  isHomeFrontLease(packet) ||
+  (packetTitles.has(packet.title) && packetReference.test(packet.externalId ?? '')) ||
+  (packet.title === 'Advantage Business Systems — post-funding ABS countersignature' &&
+    counterReference.test(packet.externalId ?? ''));
 
 export const offersPaperSigning = (packet: Packet) =>
   isHomeFrontLease(packet) ||
@@ -25,7 +38,7 @@ export const initialLeaseCopies = <T extends Copy>(
   invitations: readonly Pick<Recipient, 'id' | 'role'>[],
 ) => {
   if (
-    !isHomeFrontLease(envelope) ||
+    !supportsInitialLeaseCopies(envelope) ||
     envelope.status !== 'DRAFT' ||
     invitations.length !== 1 ||
     invitations[0].role !== 'SIGNER' ||
