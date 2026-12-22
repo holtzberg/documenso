@@ -10,7 +10,9 @@ import { createDocumentAuditLogData } from '../../utils/document-audit-logs';
 import type { EnvelopeIdOptions } from '../../utils/envelope';
 import { mapSecondaryIdToDocumentId } from '../../utils/envelope';
 import { isMemberManagerOrAbove } from '../../utils/teams';
+import { unsignedCancellationProblem } from '../../utils/unsigned-cancellation';
 import { getEnvelopeWhereInput } from '../envelope/get-envelope-by-id';
+import { lockEnvelope } from '../envelope/lock-envelope';
 import { getMemberRoles } from '../team/get-member-roles';
 import { triggerWebhook } from '../webhooks/trigger/trigger-webhook';
 
@@ -19,10 +21,18 @@ export type CancelDocumentOptions = {
   userId: number;
   teamId: number;
   reason?: string;
+  unsignedOnly?: { externalId: string };
   requestMetadata: ApiRequestMetadata;
 };
 
-export const cancelDocument = async ({ id, userId, teamId, reason, requestMetadata }: CancelDocumentOptions) => {
+export const cancelDocument = async ({
+  id,
+  userId,
+  teamId,
+  reason,
+  requestMetadata,
+  unsignedOnly,
+}: CancelDocumentOptions) => {
   // Resolve the envelope through the visibility-aware helper so the caller must
   // have read access (ownership OR team membership with sufficient visibility OR
   // team-email). This prevents cancelling a document the caller cannot see.
@@ -68,13 +78,50 @@ export const cancelDocument = async ({ id, userId, teamId, reason, requestMetada
     });
   }
 
-  if (envelope.status !== DocumentStatus.PENDING) {
-    throw new AppError(AppErrorCode.INVALID_REQUEST, {
-      message: 'Only pending documents can be cancelled',
+  const result = await prisma.$transaction(async (tx) => {
+    // Signing takes this lock too; decide from the rows read after acquiring it.
+    const locked = await lockEnvelope(tx, envelope.id);
+    const current = await tx.envelope.findUniqueOrThrow({
+      where: {
+        id: envelope.id,
+      },
+      include: {
+        recipients: true,
+        documentMeta: true,
+        fields: {
+          select: {
+            type: true,
+            inserted: true,
+          },
+        },
+      },
     });
-  }
 
-  const updatedEnvelope = await prisma.$transaction(async (tx) => {
+    if (current.userId !== envelope.userId || current.teamId !== envelope.teamId || locked.deletedAt) {
+      throw new AppError(AppErrorCode.INVALID_REQUEST, {
+        message: 'Document access changed. Review the current document.',
+      });
+    }
+
+    if (unsignedOnly) {
+      const problem = unsignedCancellationProblem(current, unsignedOnly.externalId);
+      if (problem) {
+        throw new AppError(AppErrorCode.INVALID_REQUEST, {
+          message: problem,
+        });
+      }
+
+      if (locked.status === DocumentStatus.CANCELLED) {
+        return { updated: current, current, cancelledNow: false };
+      }
+    }
+
+    if (locked.status !== DocumentStatus.PENDING) {
+      throw new AppError(AppErrorCode.INVALID_REQUEST, {
+        message: 'Only pending documents can be cancelled',
+      });
+    }
+
     const updated = await tx.envelope.update({
       where: {
         id: envelope.id,
@@ -96,8 +143,13 @@ export const cancelDocument = async ({ id, userId, teamId, reason, requestMetada
       }),
     });
 
-    return updated;
+    return { updated, current, cancelledNow: true };
   });
+
+  const updatedEnvelope = result.updated;
+  if (!result.cancelledNow) {
+    return updatedEnvelope;
+  }
 
   const legacyDocumentId = mapSecondaryIdToDocumentId(envelope.secondaryId);
 
@@ -116,7 +168,7 @@ export const cancelDocument = async ({ id, userId, teamId, reason, requestMetada
     event: WebhookTriggerEvents.DOCUMENT_CANCELLED,
     data: ZWebhookDocumentSchema.parse(
       mapEnvelopeToWebhookDocumentPayload({
-        ...envelope,
+        ...result.current,
         status: updatedEnvelope.status,
         completedAt: updatedEnvelope.completedAt,
       }),

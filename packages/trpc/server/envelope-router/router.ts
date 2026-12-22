@@ -7,6 +7,7 @@ import { bulkCancelEnvelopesRoute } from './bulk-cancel-envelopes';
 import { bulkDeleteEnvelopesRoute } from './bulk-delete-envelopes';
 import { bulkMoveEnvelopesRoute } from './bulk-move-envelopes';
 import { cancelEnvelopeRoute } from './cancel-envelope';
+import { cancelUnsignedEnvelopeRoute } from './cancel-unsigned-envelope';
 import { createEnvelopeRoute } from './create-envelope';
 import { createEnvelopeItemsRoute } from './create-envelope-items';
 import { deleteEnvelopeRoute } from './delete-envelope';
@@ -113,6 +114,7 @@ export const envelopeRouter = router({
   update: updateEnvelopeRoute,
   delete: deleteEnvelopeRoute,
   cancel: cancelEnvelopeRoute,
+  cancelUnsigned: cancelUnsignedEnvelopeRoute,
   duplicate: duplicateEnvelopeRoute,
   saveAsTemplate: saveAsTemplateRoute,
   distribute: distributeEnvelopeRoute,
