@@ -7,7 +7,7 @@ import { isRecipientAuthorized } from '@documenso/lib/server-only/document/is-re
 import { signedCopyRateLimit } from '@documenso/lib/server-only/rate-limit/rate-limits';
 import { extractDerivedDocumentEmailSettings } from '@documenso/lib/types/document-email';
 import { extractRequestMetadata } from '@documenso/lib/universal/extract-request-metadata';
-import { isHomeFrontLease } from '@documenso/lib/utils/abs-lease';
+import { supportsInitialLeaseCopies } from '@documenso/lib/utils/abs-lease';
 import { canRequestSignedCopy } from '@documenso/lib/utils/completion-audience';
 import { getDocumentDataUrl, getEnvelopeItemPdfUrl } from '@documenso/lib/utils/envelope-download';
 import { isRecipientEmailValidForSending } from '@documenso/lib/utils/recipients';
@@ -134,7 +134,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     copyUrl:
       document.status === DocumentStatus.PENDING &&
       recipient.role === RecipientRole.CC &&
-      isHomeFrontLease(document) &&
+      supportsInitialLeaseCopies(document) &&
       document.envelopeItems.length === 1
         ? getDocumentDataUrl({
             token,
