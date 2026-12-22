@@ -1,6 +1,6 @@
 import { AdminRuleEngine } from '@documenso/ee/server-only/admin-rules/admin-rule-engine';
 import DocumentInviteEmailTemplate from '@documenso/email/templates/document-invite';
-import { isHomeFrontLease, isLeaseCopy } from '@documenso/lib/utils/abs-lease';
+import { isLeaseCopy, supportsInitialLeaseCopies } from '@documenso/lib/utils/abs-lease';
 import { isRecipientEmailValidForSending } from '@documenso/lib/utils/recipients';
 import { prisma } from '@documenso/prisma';
 import { msg } from '@lingui/core/macro';
@@ -88,7 +88,7 @@ export const run = async ({ payload, io }: { payload: TSendSigningEmailJobDefini
   if (
     recipient.envelopeId !== envelope.id ||
     (viewOnlyCopy
-      ? !isHomeFrontLease(envelope) ||
+      ? !supportsInitialLeaseCopies(envelope) ||
         envelope.status !== DocumentStatus.PENDING ||
         envelope.deletedAt ||
         !isLeaseCopy(envelope.id, recipient) ||
